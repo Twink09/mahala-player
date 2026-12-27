@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>Mahala player</title>
+    <style>
+        html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+        /* Spot uvijek prekriva cijeli ekran (kao object-fit: cover) */
+        #wrap iframe {
+            position: absolute; top: 50%; left: 50%;
+            width: 100vw; height: 56.25vw;
+            min-height: 100vh; min-width: 177.78vh;
+            transform: translate(-50%, -50%);
+            border: 0; pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="wrap"><div id="yt"></div></div>
+
+    <!-- Ovaj fajl se postavlja na web (https), NE u FiveM resurs -->
+    <script>
+    var player = null;
+    var ready  = false;
+    var want   = { id: null, autoplay: true };
+    var volume = 30;
+
+    function send(msg) { window.parent.postMessage(msg, '*'); }
+
+    function applyWant() {
+        if (!ready || !want.id) return;
+        player.unMute();
+        player.setVolume(volume);
+        if (want.autoplay) player.loadVideoById(want.id);
+        else player.cueVideoById(want.id);
+    }
+
+    function createPlayer() {
+        player = new YT.Player('yt', {
+            videoId: want.id,
+            playerVars: {
+                autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0,
+                playsinline: 1, iv_load_policy: 3, origin: location.origin
+            },
+            events: {
+                onReady: function () { ready = true; applyWant(); },
+                onStateChange: function (e) { send({ type: 'state', state: e.data }); },
+                onError: function (e) { send({ type: 'error', code: e.data }); }
+            }
+        });
+    }
+
+    window.addEventListener('message', function (e) {
+        if (e.source !== window.parent || !e.data) return;
+        var d = e.data;
+
+        if (d.cmd === 'load') {
+            want = { id: d.id, autoplay: d.autoplay };
+            if (!player) createPlayer();
+            else applyWant();
+        } else if (d.cmd === 'volume') {
+            volume = d.value;
+            if (ready) player.setVolume(volume);
+        } else if (ready) {
+            if (d.cmd === 'play')  player.playVideo();
+            if (d.cmd === 'pause') player.pauseVideo();
+            if (d.cmd === 'seek')  player.seekTo(d.time, true);
+        }
+    });
+
+    setInterval(function () {
+        if (!ready) return;
+        send({ type: 'time', time: player.getCurrentTime() || 0, duration: player.getDuration() || 0 });
+    }, 250);
+
+    function onYouTubeIframeAPIReady() { send({ type: 'apiReady' }); }
+    </script>
+    <script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
